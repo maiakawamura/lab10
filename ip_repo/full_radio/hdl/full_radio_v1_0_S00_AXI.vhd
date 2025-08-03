@@ -5,7 +5,7 @@ use ieee.numeric_std.all;
 entity full_radio_v1_0_S00_AXI is
 	generic (
 		-- Users to add parameters here
-
+        FREQ_HZ : integer := 125;
 		-- User parameters ends
 		-- Do not modify the parameters beyond this line
 
@@ -18,6 +18,8 @@ entity full_radio_v1_0_S00_AXI is
 		-- Users to add ports here
         m_axis_tdata : out std_logic_vector(31 downto 0);
         m_axis_tvalid : out std_logic;
+        
+        
 		-- User ports ends
 		-- Do not modify the ports beyond this line
 
@@ -118,8 +120,46 @@ architecture arch_imp of full_radio_v1_0_S00_AXI is
 	signal reg_data_out	:std_logic_vector(C_S_AXI_DATA_WIDTH-1 downto 0);
 	signal byte_index	: integer;
 	signal aw_en	: std_logic;
-
+	
+    -- dds signals:
+    signal dds_out1 : std_logic_vector(15 downto 0);
+    signal dds_resetn : std_logic;
+    signal phase_inc1 : std_logic_vector(31 downto 0);
+    signal dds_valid : std_logic;
+    
+    -- tuner dds signals:
+    signal phase_inc2 : std_logic_vector(31 downto 0);
+    signal dds_out2 : std_logic_vector(31 downto 0);
+    signal dds_valid2 : std_logic;
+    
+    signal mult_i : signed(31 downto 0);
+    signal mult_r : signed(31 downto 0);
+    signal mult : std_logic_vector(31 downto 0);
+    
+    -- filter signals:
+    signal fir1_tready : std_logic;
+    signal fir1_valid : std_logic;
+    signal fir1_out : std_logic_vector(79 downto 0);
+    signal fir1_trim : std_logic_vector(31 downto 0);
+    signal fir2_tready : std_logic;
+    signal fir2_valid : std_logic;
+    signal fir2_out : std_logic_vector(79 downto 0);
+    
+    -- counter signals:
+    signal count : unsigned(31 downto 0);
+    
 COMPONENT dds_compiler_0
+  PORT (
+    aclk : IN STD_LOGIC;
+    aresetn : IN STD_LOGIC;
+    s_axis_phase_tvalid : IN STD_LOGIC;
+    s_axis_phase_tdata : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+    m_axis_data_tvalid : OUT STD_LOGIC;
+    m_axis_data_tdata : OUT STD_LOGIC_VECTOR(15 DOWNTO 0)
+  );
+    END COMPONENT;
+    
+COMPONENT dds_compiler_1
   PORT (
     aclk : IN STD_LOGIC;
     aresetn : IN STD_LOGIC;
@@ -129,7 +169,26 @@ COMPONENT dds_compiler_0
     m_axis_data_tdata : OUT STD_LOGIC_VECTOR(31 DOWNTO 0)
   );
     END COMPONENT;
-
+    
+    component fir_compiler_0 is
+      PORT (
+        aclk : IN STD_LOGIC;
+        s_axis_data_tvalid : IN STD_LOGIC;
+        s_axis_data_tready : OUT STD_LOGIC;
+        s_axis_data_tdata : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        m_axis_data_tvalid : OUT STD_LOGIC;
+        m_axis_data_tdata : OUT STD_LOGIC_VECTOR(79 DOWNTO 0));
+    end component fir_compiler_0;
+    
+    component fir_compiler_1 is
+      PORT (
+        aclk : IN STD_LOGIC;
+        s_axis_data_tvalid : IN STD_LOGIC;
+        s_axis_data_tready : OUT STD_LOGIC;
+        s_axis_data_tdata : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        m_axis_data_tvalid : OUT STD_LOGIC;
+        m_axis_data_tdata : OUT STD_LOGIC_VECTOR(79 DOWNTO 0));
+    end component fir_compiler_1;
 begin
 	-- I/O Connections assignments
 
@@ -229,7 +288,7 @@ begin
 	      slv_reg0 <= (others => '0');
 	      slv_reg1 <= (others => '0');
 	      slv_reg2 <= (others => '0');
-	      slv_reg3 <= (others => '0');
+	      --slv_reg3 <= (others => '0');
 	    else
 	      loc_addr := axi_awaddr(ADDR_LSB + OPT_MEM_ADDR_BITS downto ADDR_LSB);
 	      if (slv_reg_wren = '1') then
@@ -262,15 +321,15 @@ begin
 	            for byte_index in 0 to (C_S_AXI_DATA_WIDTH/8-1) loop
 	              if ( S_AXI_WSTRB(byte_index) = '1' ) then
 	                -- Respective byte enables are asserted as per write strobes                   
-	                -- slave registor 3
-	                slv_reg3(byte_index*8+7 downto byte_index*8) <= S_AXI_WDATA(byte_index*8+7 downto byte_index*8);
+	                -- slave registor 3: no write, read only
+	                --slv_reg3(byte_index*8+7 downto byte_index*8) <= S_AXI_WDATA(byte_index*8+7 downto byte_index*8);
 	              end if;
 	            end loop;
 	          when others =>
 	            slv_reg0 <= slv_reg0;
 	            slv_reg1 <= slv_reg1;
 	            slv_reg2 <= slv_reg2;
-	            slv_reg3 <= slv_reg3;
+	            --slv_reg3 <= slv_reg3;
 	        end case;
 	      end if;
 	    end if;
@@ -367,7 +426,7 @@ begin
 	      when b"00" =>
 	        reg_data_out <= slv_reg0;
 	      when b"01" =>
-	        reg_data_out <= x"DEADBEEF";
+	        reg_data_out <= slv_reg1;
 	      when b"10" =>
 	        reg_data_out <= slv_reg2;
 	      when b"11" =>
@@ -398,17 +457,69 @@ begin
 
 	-- Add user logic here
 
-your_instance_name : dds_compiler_0
+freq_dds : dds_compiler_0
   PORT MAP (
     aclk => s_axi_aclk,
-    aresetn => '1',
+    aresetn => dds_resetn,
     s_axis_phase_tvalid => '1',
     s_axis_phase_tdata => slv_reg0,
-    m_axis_data_tvalid => m_axis_tvalid,
-    m_axis_data_tdata => m_axis_tdata
+    m_axis_data_tvalid => dds_valid,
+    m_axis_data_tdata => dds_out1
   );
 
+-- add tuner dds
+tuner_dds : dds_compiler_1
+  PORT MAP (
+    aclk => s_axi_aclk,
+    aresetn => dds_resetn,
+    s_axis_phase_tvalid => '1',
+    s_axis_phase_tdata => slv_reg1,
+    m_axis_data_tvalid => dds_valid2,
+    m_axis_data_tdata => dds_out2
+  );
+  
+-- add the filters
+     fir_1: component fir_compiler_0
+        port map (
+            aclk => s_axi_aclk,
+            s_axis_data_tvalid => dds_valid,
+            s_axis_data_tready => fir1_tready,
+            s_axis_data_tdata => mult, 
+            m_axis_data_tvalid => fir1_valid,
+            m_axis_data_tdata => fir1_out);
+            
+    fir_2: component fir_compiler_1
+        port map (
+            aclk => s_axi_aclk,
+            s_axis_data_tvalid => fir1_valid,
+            s_axis_data_tready => fir2_tready,
+            s_axis_data_tdata => fir1_trim,
+            m_axis_data_tvalid => fir2_valid,
+            m_axis_data_tdata => fir2_out);
 
+    -- multiplier: 15 bits originally, 29 bits for max value, so only need bits 28-0 for the full value
+    mult_i <= signed(dds_out1)*signed(dds_out2(31 downto 16));
+    mult_r <= signed(dds_out1)*signed(dds_out2(15 downto 0));
+    mult <= std_logic_vector(mult_i(29 downto 14)) & std_logic_vector(mult_r(29 downto 14)); -- divide by max amp 2^14 = shift right 14
+    
+    -- filter outputs:
+    fir1_trim <= fir1_out(75 downto 60) & fir1_out(35 downto 20);
+    m_axis_tdata <= fir2_out(76 downto 61) & fir2_out(36 downto 21);
+    m_axis_tvalid <= fir2_valid;
+    
+    dds_resetn <= not slv_reg2(0);
+    
+    -- counter:
+    process(S_AXI_ACLK, S_AXI_ARESETN)
+    begin
+        if (S_AXI_ARESETN = '0') then
+            count <= (others => '0');
+            slv_reg3 <= (others => '0');
+        elsif (rising_edge(S_AXI_ACLK)) then
+            slv_reg3 <= std_logic_vector(count);
+            count <= count + 1;
+        end if;
+    end process;
 	-- User logic ends
 
 end arch_imp;
