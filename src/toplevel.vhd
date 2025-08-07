@@ -53,6 +53,7 @@ architecture STRUCTURE of design_1_wrapper is
     mclk : out STD_LOGIC;
     sdata : out STD_LOGIC;
     clk125 : in STD_LOGIC;
+    tlast : in STD_LOGIC;
     IIC_0_scl_i : in STD_LOGIC;
     IIC_0_scl_o : out STD_LOGIC;
     IIC_0_scl_t : out STD_LOGIC;
@@ -96,6 +97,7 @@ architecture STRUCTURE of design_1_wrapper is
   signal IIC_0_sda_i : STD_LOGIC;
   signal IIC_0_sda_o : STD_LOGIC;
   signal IIC_0_sda_t : STD_LOGIC;
+  signal tlast : std_logic;
 begin
 IIC_0_scl_iobuf: component IOBUF
      port map (
@@ -144,8 +146,9 @@ design_1_i: component design_1
       lrck => lrck,
       mclk => mclk,
       sdata => sdata,
-      clk125=>clk125
+      clk125=>clk125,
+      tlast => tlast
     );
-    
+tlast <= '1';
 ac_muten <= '1';    
 end STRUCTURE;
