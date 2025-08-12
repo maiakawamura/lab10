@@ -137,6 +137,7 @@ xilinx.com:ip:system_ila:1.1\
 xilinx.com:ip:xpm_cdc_gen:1.0\
 xilinx.com:ip:axis_broadcaster:1.1\
 xilinx.com:ip:axi_fifo_mm_s:4.3\
+xilinx.com:ip:axis_register_slice:1.1\
 "
 
    set list_ips_missing ""
@@ -610,7 +611,7 @@ proc create_root_design { parentCell } {
   set_property -dict [list \
     CONFIG.HAS_TKEEP {0} \
     CONFIG.HAS_TLAST {0} \
-    CONFIG.HAS_TREADY {0} \
+    CONFIG.HAS_TREADY {1} \
     CONFIG.HAS_TSTRB {0} \
     CONFIG.M01_TDATA_REMAP {tdata[31:0]} \
     CONFIG.M_TDATA_NUM_BYTES {4} \
@@ -635,10 +636,19 @@ proc create_root_design { parentCell } {
   ] $axi_fifo_mm_s_0
 
 
+  # Create instance: axis_register_slice_0, and set properties
+  set axis_register_slice_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_register_slice:1.1 axis_register_slice_0 ]
+  set_property -dict [list \
+    CONFIG.HAS_TREADY {1} \
+    CONFIG.TDATA_NUM_BYTES {4} \
+  ] $axis_register_slice_0
+
+
   # Create interface connections
+  connect_bd_intf_net -intf_net axis_broadcaster_0_M00_AXIS [get_bd_intf_pins axis_broadcaster_0/M00_AXIS] [get_bd_intf_pins axis_register_slice_0/S_AXIS]
   connect_bd_intf_net -intf_net axis_broadcaster_0_M01_AXIS [get_bd_intf_pins lowlevel_dac_intfc_0/data_in] [get_bd_intf_pins axis_broadcaster_0/M01_AXIS]
-connect_bd_intf_net -intf_net [get_bd_intf_nets axis_broadcaster_0_M01_AXIS] [get_bd_intf_pins lowlevel_dac_intfc_0/data_in] [get_bd_intf_pins system_ila_0/SLOT_0_AXIS]
   connect_bd_intf_net -intf_net full_radio_0_m_axis [get_bd_intf_pins axis_broadcaster_0/S_AXIS] [get_bd_intf_pins full_radio_0/m_axis]
+connect_bd_intf_net -intf_net [get_bd_intf_nets full_radio_0_m_axis] [get_bd_intf_pins axis_broadcaster_0/S_AXIS] [get_bd_intf_pins system_ila_0/SLOT_0_AXIS]
   connect_bd_intf_net -intf_net processing_system7_0_DDR [get_bd_intf_ports DDR] [get_bd_intf_pins processing_system7_0/DDR]
   connect_bd_intf_net -intf_net processing_system7_0_FIXED_IO [get_bd_intf_ports FIXED_IO] [get_bd_intf_pins processing_system7_0/FIXED_IO]
   connect_bd_intf_net -intf_net processing_system7_0_IIC_0 [get_bd_intf_ports IIC_0] [get_bd_intf_pins processing_system7_0/IIC_0]
@@ -648,9 +658,11 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets ps7_0_axi_periph_M00_AXI] [get_b
   connect_bd_intf_net -intf_net ps7_0_axi_periph_M01_AXI [get_bd_intf_pins axi_fifo_mm_s_0/S_AXI] [get_bd_intf_pins ps7_0_axi_periph/M01_AXI]
 
   # Create port connections
-  connect_bd_net -net axis_broadcaster_0_m_axis_tdata  [get_bd_pins axis_broadcaster_0/m_axis_tdata] \
+  connect_bd_net -net axi_fifo_mm_s_0_axi_str_rxd_tready  [get_bd_pins axi_fifo_mm_s_0/axi_str_rxd_tready] \
+  [get_bd_pins axis_register_slice_0/m_axis_tready]
+  connect_bd_net -net axis_register_slice_0_m_axis_tdata  [get_bd_pins axis_register_slice_0/m_axis_tdata] \
   [get_bd_pins axi_fifo_mm_s_0/axi_str_rxd_tdata]
-  connect_bd_net -net axis_broadcaster_0_m_axis_tvalid  [get_bd_pins axis_broadcaster_0/m_axis_tvalid] \
+  connect_bd_net -net axis_register_slice_0_m_axis_tvalid  [get_bd_pins axis_register_slice_0/m_axis_tvalid] \
   [get_bd_pins axi_fifo_mm_s_0/axi_str_rxd_tvalid]
   connect_bd_net -net lowlevel_dac_intfc_0_bclk  [get_bd_pins lowlevel_dac_intfc_0/bclk] \
   [get_bd_ports bclk]
@@ -679,6 +691,7 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets ps7_0_axi_periph_M00_AXI] [get_b
   [get_bd_pins ps7_0_axi_periph/M01_ACLK] \
   [get_bd_pins axis_broadcaster_0/aclk] \
   [get_bd_pins axi_fifo_mm_s_0/s_axi_aclk] \
+  [get_bd_pins axis_register_slice_0/aclk] \
   [get_bd_pins full_radio_0/s00_axi_aclk]
   connect_bd_net -net tlast_1  [get_bd_ports tlast] \
   [get_bd_pins axi_fifo_mm_s_0/axi_str_rxd_tlast]
@@ -689,6 +702,7 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets ps7_0_axi_periph_M00_AXI] [get_b
   [get_bd_pins axis_broadcaster_0/aresetn] \
   [get_bd_pins ps7_0_axi_periph/M01_ARESETN] \
   [get_bd_pins axi_fifo_mm_s_0/s_axi_aresetn] \
+  [get_bd_pins axis_register_slice_0/aresetn] \
   [get_bd_pins full_radio_0/s00_axi_aresetn]
 
   # Create address segments
@@ -699,6 +713,7 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets ps7_0_axi_periph_M00_AXI] [get_b
   # Restore current instance
   current_bd_instance $oldCurInst
 
+  validate_bd_design
   save_bd_design
 }
 # End of create_root_design()
@@ -710,6 +725,4 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets ps7_0_axi_periph_M00_AXI] [get_b
 
 create_root_design ""
 
-
-common::send_gid_msg -ssname BD::TCL -id 2053 -severity "WARNING" "This Tcl script was generated from a block design that has not been validated. It is possible that design <$design_name> may result in errors during validation."
 

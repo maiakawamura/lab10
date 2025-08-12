@@ -144,6 +144,7 @@ architecture arch_imp of full_radio_v1_0_S00_AXI is
     signal fir2_tready : std_logic;
     signal fir2_valid : std_logic;
     signal fir2_out : std_logic_vector(79 downto 0);
+    signal fir2_trim : std_logic_vector(31 downto 0);
     
     -- counter signals:
     signal count : unsigned(31 downto 0);
@@ -189,6 +190,16 @@ COMPONENT dds_compiler_1
         m_axis_data_tvalid : OUT STD_LOGIC;
         m_axis_data_tdata : OUT STD_LOGIC_VECTOR(79 DOWNTO 0));
     end component fir_compiler_1;
+    
+    COMPONENT ila_0
+    PORT (
+        clk : IN STD_LOGIC;
+        probe0 : IN STD_LOGIC_VECTOR(31 DOWNTO 0); 
+        probe1 : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        probe2 : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        probe3 : IN STD_LOGIC_VECTOR(31 DOWNTO 0)
+    );
+    END COMPONENT  ;
 begin
 	-- I/O Connections assignments
 
@@ -456,7 +467,14 @@ begin
 
 
 	-- Add user logic here
-
+data_ila : ila_0
+PORT MAP (
+	clk => s_axi_aclk,
+	probe0 => dds_out2, 
+	probe1 => mult,
+	probe2 => fir1_trim,
+	probe3 => fir2_trim
+);
 freq_dds : dds_compiler_0
   PORT MAP (
     aclk => s_axi_aclk,
@@ -504,8 +522,9 @@ tuner_dds : dds_compiler_1
     
     -- filter outputs:
     fir1_trim <= fir1_out(75 downto 60) & fir1_out(35 downto 20);
-    m_axis_tdata <= fir2_out(76 downto 61) & fir2_out(36 downto 21);
-    m_axis_tvalid <= fir2_valid;
+    fir2_trim <= fir2_out(76 downto 61) & fir2_out(36 downto 21);
+    m_axis_tdata <= fir2_trim;
+    m_axis_tvalid <= fir2_valid when slv_reg2(1) = '1' else '0';
     
     dds_resetn <= not slv_reg2(0);
     
